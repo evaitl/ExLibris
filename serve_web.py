@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import traceback
 from pathlib import Path
 
 from exlibris.config import load_settings
@@ -44,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
         serve(settings, host=args.host, port=args.port)
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except Exception:
+        traceback.print_exc()
         return 1
     return 0
 

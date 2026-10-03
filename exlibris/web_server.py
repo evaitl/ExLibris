@@ -68,6 +68,35 @@ def parse_cgi_response(
     return status_code, reason, headers, body
 
 
+def format_cgi_error(
+    *,
+    method: str,
+    path: str,
+    status_code: int,
+    reason: str,
+    returncode: int,
+    stderr: bytes,
+    body: bytes,
+) -> str | None:
+    """Return a console report for a failed CGI request, or None when it succeeded."""
+    stderr_text = stderr.decode("utf-8", errors="replace").strip()
+    body_text = ""
+    if status_code >= 400 and body and b"\0" not in body[:512]:
+        body_text = body.decode("utf-8", errors="replace").strip()
+        if len(body_text) > 800:
+            body_text = body_text[:800] + "…"
+    if status_code < 400 and returncode == 0 and not stderr_text:
+        return None
+    lines = [
+        f"CGI error: {method} {path} -> {status_code} {reason} (exit {returncode})"
+    ]
+    if body_text:
+        lines.append(body_text)
+    if stderr_text and stderr_text != body_text:
+        lines.append(stderr_text)
+    return "\n".join(lines)
+
+
 class ExLibrisRequestHandler(CGIHTTPRequestHandler):
     """CGI + static files under web/, covers from the configured covers dir."""
 
@@ -148,26 +177,51 @@ class ExLibrisRequestHandler(CGIHTTPRequestHandler):
                 check=False,
             )
         except OSError as exc:
+            self.log_error("CGI exec failed for %s %s: %s", self.command, self.path, exc)
             self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, f"CGI exec failed: {exc}")
             return
 
-        if completed.stderr:
-            self.log_error("%s", completed.stderr.decode("utf-8", errors="replace"))
-        if completed.returncode:
-            self.log_error("CGI script exit code %s", completed.returncode)
-
         status_code, reason, headers, body = parse_cgi_response(completed.stdout)
-        self.send_response(status_code, reason)
-        has_content_length = False
-        for name, value in headers:
-            if name.lower() == "content-length":
-                has_content_length = True
-            self.send_header(name, value)
-        if body and not has_content_length:
-            self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
+        report = format_cgi_error(
+            method=self.command,
+            path=self.path,
+            status_code=status_code,
+            reason=reason,
+            returncode=completed.returncode,
+            stderr=completed.stderr,
+            body=body,
+        )
+        if report:
+            self.log_error("%s", report)
+
+        try:
+            self.send_response(status_code, reason)
+            has_content_length = False
+            for name, value in headers:
+                if name.lower() == "content-length":
+                    has_content_length = True
+                self.send_header(name, value)
+            if body and not has_content_length:
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+        except Exception as exc:
+            self.log_error(
+                "CGI response failed for %s %s: %s",
+                self.command,
+                self.path,
+                exc,
+            )
+            return
         if self.command.lower() != "head" and body:
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except Exception as exc:
+                self.log_error(
+                    "CGI body send failed for %s %s: %s",
+                    self.command,
+                    self.path,
+                    exc,
+                )
 
     def _cgi_command_env(
         self,
@@ -305,6 +359,7 @@ class ExLibrisRequestHandler(CGIHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         sys.stderr.write("%s - %s\n" % (self.address_string(), format % args))
+        sys.stderr.flush()
 
 
 def apply_cgi_environment(settings: Settings) -> None:
