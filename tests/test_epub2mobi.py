@@ -42,6 +42,7 @@ def test_convert_options_include_pdoc_and_cover_flags() -> None:
     assert "--share-not-sync" in mobi
     assert "--output-profile=tablet" in mobi
     assert "--prefer-metadata-cover" in mobi
+    assert "--preserve-cover-aspect-ratio" not in mobi
     assert "--mobi-file-type=both" in mobi
 
     azw3 = epub2mobi.convert_options("azw3")

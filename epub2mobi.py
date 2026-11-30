@@ -19,7 +19,6 @@ from pathlib import Path
 COMMON_OPTIONS = (
     "--output-profile=tablet",
     "--prefer-metadata-cover",
-    "--preserve-cover-aspect-ratio",
     "--share-not-sync",
 )
 MOBI_OPTIONS = (
