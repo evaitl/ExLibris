@@ -15,7 +15,9 @@ from pathlib import Path
 # Library covers only show for personal documents (PDOC). Calibre's
 # --share-not-sync tags the file as PDOC so the device uses the embedded cover.
 #
-# Prefer AZW3 for modern Kindles; MOBI uses a MOBI6+KF8 hybrid for compatibility.
+# Default to AZW3: modern Kindles (Colorsoft/Scribe) often open classic MOBI as
+# blank pages even when Calibre can read the same file. MOBI remains available
+# via --format mobi for older devices.
 COMMON_OPTIONS = (
     "--output-profile=tablet",
     "--prefer-metadata-cover",
@@ -25,7 +27,8 @@ MOBI_OPTIONS = (
     "--mobi-file-type=both",
 )
 OUTPUT_MODE = 0o644
-SUPPORTED_FORMATS = ("mobi", "azw3")
+SUPPORTED_FORMATS = ("azw3", "mobi")
+DEFAULT_FORMAT = "azw3"
 
 
 def find_tool(name: str, explicit: str | None) -> str:
@@ -169,8 +172,11 @@ def main(argv: list[str] | None = None) -> int:
         "--format",
         "-f",
         choices=SUPPORTED_FORMATS,
-        default="mobi",
-        help="Output format (default: mobi). Use azw3 for best cover support.",
+        default=DEFAULT_FORMAT,
+        help=(
+            "Output format (default: azw3). AZW3 is required for reliable "
+            "display on Colorsoft/Scribe; classic MOBI often opens blank."
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -205,6 +211,13 @@ def main(argv: list[str] | None = None) -> int:
     output_dir = args.output_dir.expanduser().resolve() if args.output_dir else None
     if output_dir is not None and not args.dry_run:
         output_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.format == "mobi" and not args.dry_run:
+        print(
+            "warning: classic MOBI often opens blank on Kindle Colorsoft/Scribe; "
+            "prefer the default --format azw3",
+            file=sys.stderr,
+        )
 
     ok = failed = 0
     total = len(epubs)

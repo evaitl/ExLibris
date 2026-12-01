@@ -37,6 +37,10 @@ def test_output_path_default_and_output_dir(tmp_path: Path) -> None:
     )
 
 
+def test_default_format_is_azw3() -> None:
+    assert epub2mobi.DEFAULT_FORMAT == "azw3"
+
+
 def test_convert_options_include_pdoc_and_cover_flags() -> None:
     mobi = epub2mobi.convert_options("mobi")
     assert "--share-not-sync" in mobi
