@@ -27,8 +27,8 @@ def test_epub2mobi_keeps_shebang() -> None:
     assert first == "#!/usr/bin/env python3"
 
 
-def test_default_format_is_azw3() -> None:
-    assert epub2mobi.DEFAULT_FORMAT == "azw3"
+def test_default_format_is_mobi() -> None:
+    assert epub2mobi.DEFAULT_FORMAT == "mobi"
 
 
 def test_output_path_default_and_output_dir(tmp_path: Path) -> None:

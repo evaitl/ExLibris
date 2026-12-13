@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert EPUB(s) to Kindle AZW3/MOBI with covers for sideload (Scribe/Colorsoft)."""
+"""Convert EPUB(s) to Kindle MOBI with covers for sideload (Scribe/Colorsoft)."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from pathlib import Path
 # Library covers only show for personal documents (PDOC). Calibre's
 # --share-not-sync tags the file as PDOC so the device uses the embedded cover.
 #
-# Default to AZW3: classic MOBI often opens blank on modern Kindles. Even AZW3
-# can blank on Colorsoft when publisher web-reader CSS (white text / dark-mode
-# selectors) survives conversion — so we strip those styles first.
+# Default to MOBI. Publisher web-reader CSS (white text / dark-mode selectors)
+# can blank pages on Colorsoft, so we strip those styles before conversion.
+# Pass --format azw3 when a modern Kindle opens classic MOBI blank.
 COMMON_OPTIONS = (
     "--output-profile=tablet",
     "--prefer-metadata-cover",
@@ -37,8 +37,8 @@ body, p, div, span, li, td, th, h1, h2, h3, h4, h5, h6 {
 }
 """
 OUTPUT_MODE = 0o644
-SUPPORTED_FORMATS = ("azw3", "mobi")
-DEFAULT_FORMAT = "azw3"
+SUPPORTED_FORMATS = ("mobi", "azw3")
+DEFAULT_FORMAT = "mobi"
 OVERRIDE_CSS_NAMES = frozenset(
     {
         "override_v1.css",
@@ -245,7 +245,7 @@ def convert_one(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert one EPUB or all EPUBs under a directory to Kindle AZW3/MOBI. "
+            "Convert one EPUB or all EPUBs under a directory to Kindle MOBI. "
             "Strips publisher web-reader CSS that can blank text, forces black "
             "body text, and uses --share-not-sync (PDOC) for Colorsoft/Scribe "
             "covers over USB/MTP. If pages are still blank on Colorsoft, use "
@@ -259,8 +259,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=SUPPORTED_FORMATS,
         default=DEFAULT_FORMAT,
         help=(
-            "Output format (default: azw3). AZW3 is preferred for modern Kindles; "
-            "classic MOBI often opens blank."
+            "Output format (default: mobi). Use azw3 if classic MOBI opens blank "
+            "on a modern Kindle."
         ),
     )
     parser.add_argument(
@@ -296,13 +296,6 @@ def main(argv: list[str] | None = None) -> int:
     output_dir = args.output_dir.expanduser().resolve() if args.output_dir else None
     if output_dir is not None and not args.dry_run:
         output_dir.mkdir(parents=True, exist_ok=True)
-
-    if args.format == "mobi" and not args.dry_run:
-        print(
-            "warning: classic MOBI often opens blank on Kindle Colorsoft/Scribe; "
-            "prefer the default --format azw3",
-            file=sys.stderr,
-        )
 
     ok = failed = 0
     total = len(epubs)
