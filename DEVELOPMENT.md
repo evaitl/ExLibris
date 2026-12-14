@@ -28,12 +28,16 @@ data/               ← runtime data (gitignored)
   covers/
   scan.log
 scan_books.py       ← standalone scan entry point
+classify.py         ← standalone genre classifier (samples EPUB text)
 cleanup_library.py  ← audit/reconcile files vs database
 manage_users.py     ← list/delete web accounts (stdlib)
 exlibris/
-  schema/           ← SQL migrations (001–011)
+  schema/           ← SQL migrations (001–012)
   models.py         ← SQLAlchemy ORM
   database.py       ← init, migrations, WAL mode, upsert
+  genres.py         ← closed Genre vocabulary (CGI-safe)
+  classify.py       ← EPUB text sampling and genre scoring
+  classify_job.py   ← batch `exlibris classify`
   auth.py           ← scrypt passwords, signed session cookies
   users.py          ← user CRUD, favorites
   admins.py         ← reads admins.txt for curation permissions
@@ -152,12 +156,13 @@ sudo systemctl restart apache2   # pick up new group
 
 ### Search and filters
 
-**Full-text search (FTS5):** title, author, publisher, and genre filters use `books_fts` with prefix token matching. Language and favorites use ordinary SQL `WHERE` clauses. Migration `006_fts_extend.sql` adds `sort_title` and `tags` to the FTS index and rebuilds it from `books` — no EPUB rescan required.
+**Full-text search (FTS5):** title, author, and publisher filters use `books_fts` with prefix token matching. Genre uses a token match on `books.genre` (comma-separated closed labels). Language and favorites use ordinary SQL `WHERE` clauses. Migration `006_fts_extend.sql` adds `sort_title` and `tags` to the FTS index and rebuilds it from `books` — no EPUB rescan required. Migration `012_genre.sql` adds `genre`, `genre_source`, and `classified_content_hash`.
 
 **Word-based matching:** input split on spaces; every word must match within its filter field. FTS uses `{columns} : ("word"*)` clauses combined with `AND`. Falls back to case-insensitive `LIKE` substring search if FTS query construction fails (e.g. punctuation-only input).
 
 - Title: `title`, `sort_title`, `file_name` (filenames often include author names)
-- Author, publisher, genre: `authors`, `publisher`, `tags`
+- Author, publisher: `authors`, `publisher`
+- Genre: exact label token in `books.genre` (e.g. `Fantasy` matches `Fantasy, Adventure`; `Fiction` does not match `Historical Fiction`)
 
 Example: `j k rowling` matches `J. K. Rowling` and `Rowling, J. K.`
 
@@ -418,6 +423,7 @@ Keeper rule: `max(path, key=(len(basename), len(fullpath), path))`.
 - **Admins:** `admins.txt` (local, gitignored) gates metadata edit, fetch metadata, restore cover
 - **Cleanup:** `cleanup_library.py` / `exlibris cleanup`; cron runs after scan; exclusive `data/library.lock`
 - **EPUB maintenance:** validation flags (009), EPUB 2 conversion (`update_epubs.py`, 010), partial indexes (011)
+- **Genre classifier:** `012_genre.sql`; `exlibris classify` samples EPUB text into up to three labels; Erotica is admin-only in the library
 - **Fetch metadata:** DB + covers only; placeholders rejected; existing cover kept when no new image
 - **Apache:** path mount `/exlibris/`; `EXLIBRIS_ROOT` must match server install path
 - **Scale target:** ~600K books — FTS, keyset pagination, and partial indexes for EPUB queues in place
