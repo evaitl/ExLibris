@@ -29,6 +29,7 @@ data/               ← runtime data (gitignored)
   scan.log
 scan_books.py       ← standalone scan entry point
 classify.py         ← standalone genre classifier (samples EPUB text)
+classify_ollama.py  ← one genre per EPUB from a local Ollama model
 cleanup_library.py  ← audit/reconcile files vs database
 manage_users.py     ← list/delete web accounts (stdlib)
 exlibris/
@@ -38,6 +39,7 @@ exlibris/
   genres.py         ← closed Genre vocabulary (CGI-safe)
   classify.py       ← EPUB text sampling and genre scoring
   classify_job.py   ← batch `exlibris classify`
+  ollama_classify.py ← Ollama client and job for `classify_ollama.py`
   auth.py           ← scrypt passwords, signed session cookies
   users.py          ← user CRUD, favorites
   admins.py         ← reads admins.txt for curation permissions

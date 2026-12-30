@@ -255,6 +255,21 @@ Admin capabilities on the book detail page:
 
 Same options work as `exlibris classify`. `--adult-threshold` (default 12 explicit-term hits per 1,000 words) appends **Erotica** to fiction books with a high density of sexual language. The job takes the same exclusive `data/library.lock` as scan/cleanup. Default is a dry run; pass `--execute` to write. `classify.py` re-runs itself with `.venv/bin/python` when invoked with system Python.
 
+### Classify genres with a local LLM
+
+`classify_ollama.py` asks a local [Ollama](https://ollama.com) model to pick exactly one genre from `genres.txt` for each EPUB in a directory tree. Unlike `classify.py`, it saves by default.
+
+```bash
+./classify_ollama.py --dry-run --limit 10 /media/books   # try it without saving
+./classify_ollama.py /media/books                        # keep genres set by hand
+./classify_ollama.py -f /media/books                     # replace every genre
+```
+
+- Books must already be in the database (run a scan first).
+- Each result is saved immediately. Without `-f`, a rerun skips books it already classified unless the file changed, so you can stop with Ctrl-C and resume.
+- `--model` defaults to `huihui_ai/gemma-4-abliterated:12b`, and `--host` to `http://127.0.0.1:11434`. Ollama 0.21.1 or newer is recommended: older versions do not enforce the genre list on Gemma 4, so more replies may be rejected.
+- It holds `data/library.lock` while running, so scans and cleanup cannot run until it finishes or you stop it.
+
 After upgrading from an older version, run a scan once to apply database migrations (including FTS index rebuild):
 
 ```bash
