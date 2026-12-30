@@ -201,7 +201,7 @@ ExLibris serves the library through a Python CGI frontend in `web/`.
 ### Web UI features
 
 - **Full-text search** (FTS5) by title, author, and publisher — fast on large libraries; no rescan needed
-- **Genre** — a closed list (up to three labels per book) filled by `exlibris classify`; library filter is a dropdown. Books tagged **Erotica** are hidden unless you are logged in as an administrator
+- **Genre** — a closed list (up to three labels per book) filled by `exlibris classify`; library filter is a dropdown.
 - **Search** — filters apply when you press Enter in a field or click **Apply**
 - **Pagination** with configurable page size (10, 25, 50, 100, or 200); **Previous/Next** use keyset cursors (`after_id` / `before_id`) for fast browsing at any depth; **Jump to page** still uses offset when you need a specific page number
 - **Jump to page** and **sort** by title, author, published date, size, pages, last scanned, or random
@@ -238,7 +238,7 @@ Admin capabilities on the book detail page:
 - Fetch metadata online
 - Restore cover from the embedded EPUB image
 
-Books whose Genre list includes **Erotica** are omitted from the library, book pages, and downloads for everyone except logged-in administrators (`admins.txt`).
+**Erotica** is treated like any other genre. To hide those books from the library, book pages, and downloads for everyone except logged-in administrators, set `RESTRICT_EROTICA_TO_ADMINS = True` in `exlibris/genres.py`.
 
 **Fetch metadata** fills empty fields by default. To replace existing title, author, publisher, etc., check **Overwrite existing metadata** on the fetch form. Null values from online sources never clear stored fields. Fetch does not change classifier Genre values.
 

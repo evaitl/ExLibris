@@ -6,6 +6,8 @@ Stdlib only — imported by CGI and the classifier CLI.
 from __future__ import annotations
 
 EROTICA_LABEL = "Erotica"
+# True hides books labelled Erotica from everyone except users in admins.txt.
+RESTRICT_EROTICA_TO_ADMINS = False
 FICTION_FALLBACK = "Fiction"
 NONFICTION_FALLBACK = "Non-fiction"
 MAX_GENRE_LABELS = 3

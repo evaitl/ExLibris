@@ -31,6 +31,7 @@ from exlibris.cgi.common import (
     format_published_date,
     format_size,
     has_search_filters,
+    hide_erotica_for,
     is_admin,
     is_admin_user,
     normalize_page_size,
@@ -620,7 +621,7 @@ def render_library(
           <input class="filter-input" type="search" name="author" value="{esc(selected_author)}" placeholder="Author" aria-label="Filter by author" autocomplete="off">
           <input class="filter-input" type="search" name="publisher" value="{esc(selected_publisher)}" placeholder="Publisher" aria-label="Filter by publisher" autocomplete="off">
           <select class="filter-input" name="genre" aria-label="Filter by genre" data-filter-auto>
-{_genre_select_options(selected_genre, include_erotica=is_admin_user(current_user))}
+{_genre_select_options(selected_genre, include_erotica=not hide_erotica_for(current_user))}
           </select>
           <select class="filter-input" name="language" aria-label="Filter by language" data-filter-auto>
 {_select_options(options.languages, selected_language, "Language", max_label=10)}

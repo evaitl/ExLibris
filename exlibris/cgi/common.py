@@ -38,6 +38,7 @@ from exlibris.cover_paths import (
     remove_cover_files,
 )
 from exlibris.genres import (
+    RESTRICT_EROTICA_TO_ADMINS,
     erotica_hidden_sql,
     erotica_visible_sql,
     format_genre_labels,
@@ -886,8 +887,8 @@ def is_admin(user: UserRow | None) -> bool:
 
 
 def hide_erotica_for(user: UserRow | None) -> bool:
-    """Non-admins must not see books whose Genre list includes Erotica."""
-    return not is_admin_user(user)
+    """Whether books labelled Erotica are hidden from this user."""
+    return RESTRICT_EROTICA_TO_ADMINS and not is_admin_user(user)
 
 
 def may_access_book(*, user: UserRow | None, genre: str | None) -> bool:

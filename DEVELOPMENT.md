@@ -423,7 +423,7 @@ Keeper rule: `max(path, key=(len(basename), len(fullpath), path))`.
 - **Admins:** `admins.txt` (local, gitignored) gates metadata edit, fetch metadata, restore cover
 - **Cleanup:** `cleanup_library.py` / `exlibris cleanup`; cron runs after scan; exclusive `data/library.lock`
 - **EPUB maintenance:** validation flags (009), EPUB 2 conversion (`update_epubs.py`, 010), partial indexes (011)
-- **Genre classifier:** `012_genre.sql`; `exlibris classify` samples EPUB text into up to three labels; Erotica is admin-only in the library
+- **Genre classifier:** `012_genre.sql`; `exlibris classify` samples EPUB text into up to three labels; Erotica is visible to everyone unless `RESTRICT_EROTICA_TO_ADMINS` is set in `exlibris/genres.py`
 - **Fetch metadata:** DB + covers only; placeholders rejected; existing cover kept when no new image
 - **Apache:** path mount `/exlibris/`; `EXLIBRIS_ROOT` must match server install path
 - **Scale target:** ~600K books — FTS, keyset pagination, and partial indexes for EPUB queues in place

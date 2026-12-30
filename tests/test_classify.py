@@ -282,7 +282,15 @@ def test_get_book_hides_erotica(tmp_path: Path) -> None:
     assert get_book(conn, hidden_id, hide_erotica=False) is not None
 
 
-def test_may_access_book_uses_admin_username_not_mode(monkeypatch) -> None:
+def test_erotica_is_unrestricted_by_default() -> None:
+    visitor = UserRow(id=2, username="bob")
+    for user in (None, visitor):
+        assert not hide_erotica_for(user)
+        assert may_access_book(user=user, genre="Romance, Erotica")
+
+
+def test_restricted_erotica_uses_admin_username_not_mode(monkeypatch) -> None:
+    monkeypatch.setattr("exlibris.cgi.common.RESTRICT_EROTICA_TO_ADMINS", True)
     admin = UserRow(id=1, username="alice")
     visitor = UserRow(id=2, username="bob")
     monkeypatch.setattr(
