@@ -29,7 +29,7 @@ data/               ← runtime data (gitignored)
   scan.log
 scan_books.py       ← standalone scan entry point
 classify.py         ← standalone genre classifier (samples EPUB text)
-classify_ollama.py  ← one genre per EPUB from a local Ollama model
+classify_ollama.py  ← up to three genres per EPUB from a local Ollama model
 cleanup_library.py  ← audit/reconcile files vs database
 manage_users.py     ← list/delete web accounts (stdlib)
 exlibris/

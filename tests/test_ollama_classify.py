@@ -15,6 +15,7 @@ import pytest
 from exlibris.genres import ALLOWED_GENRE_LABELS
 from exlibris.ollama_classify import (
     DEFAULT_MODEL,
+    GENRE_SOURCE,
     OllamaClient,
     OllamaError,
     OllamaUnavailableError,
@@ -32,7 +33,7 @@ class FakeOllama:
 
     def __init__(self) -> None:
         self.models = [DEFAULT_MODEL]
-        self.replies: list[str | int] = ['{"genre": "Fantasy"}']
+        self.replies: list[str | int] = ['{"genres": ["Fantasy"]}']
         self.requests: list[dict] = []
         self.on_chat = lambda: None
         fake = self
@@ -162,24 +163,52 @@ def test_load_genres_rejects_unknown_label(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("reply", "expected"),
     [
-        ('{"genre": "Fantasy"}', "Fantasy"),
-        ('```json\n{"genre": "science fiction"}\n```', "Science Fiction"),
-        ("**Mystery**.", "Mystery"),
-        ("Children's", "Children's"),
-        ('{"genre": "Steampunk"}', None),
-        ('{"genre": "Fantasy, Romance"}', None),
-        ('{"genre": ["Fantasy"]}', None),
-        ("{broken}", None),
-        ("It could be Fantasy or Horror", None),
-        ("", None),
+        ('{"genres": ["Fantasy"]}', ["Fantasy"]),
+        ('{"genres": ["Romance", "Fantasy"]}', ["Romance", "Fantasy"]),
+        ('{"genres": ["Fantasy", "fantasy"]}', ["Fantasy"]),
+        (
+            '{"genres": ["Fantasy", "Romance", "Horror", "Drama"]}',
+            ["Fantasy", "Romance", "Horror"],
+        ),
+        ('```json\n{"genres": ["science fiction"]}\n```', ["Science Fiction"]),
+        ("**Mystery**, **Crime**.", ["Mystery", "Crime"]),
+        ("Children's", ["Children's"]),
+        ('{"genres": ["Fantasy", "Steampunk"]}', []),
+        ('{"genres": []}', []),
+        ('{"genres": [1]}', []),
+        ("{broken}", []),
+        ("It could be Fantasy or Horror", []),
+        ("", []),
     ],
 )
-def test_parse_reply(reply: str, expected: str | None) -> None:
+def test_parse_reply(reply: str, expected: list[str]) -> None:
     assert parse_reply(reply, GENRES) == expected
 
 
 def test_parse_reply_respects_a_shortened_genre_list() -> None:
-    assert parse_reply('{"genre": "Horror"}', ["Fantasy"]) is None
+    assert parse_reply('{"genres": ["Horror"]}', ["Fantasy"]) == []
+
+
+def test_multiple_genres_are_saved_in_order_and_counted(
+    tmp_path: Path, conn, ollama
+) -> None:
+    book = _add_book(conn, tmp_path / "books/a.epub")
+    ollama.replies = ['{"genres": ["Romance", "Fantasy", "Adventure"]}']
+    stats = _run(conn, tmp_path / "books", ollama)
+    assert _genre(conn, book) == ("Romance, Fantasy, Adventure", GENRE_SOURCE)
+    assert stats.classified == 1
+    assert stats.histogram == {"Romance": 1, "Fantasy": 1, "Adventure": 1}
+
+
+def test_books_from_the_single_genre_version_are_redone(
+    tmp_path: Path, conn, ollama
+) -> None:
+    book = _add_book(conn, tmp_path / "books/a.epub", genre="Drama", source="ollama")
+    conn.execute("UPDATE books SET classified_content_hash = content_hash")
+    conn.commit()
+    assert _run(conn, tmp_path / "books", ollama).classified == 1
+    assert _genre(conn, book) == ("Fantasy", GENRE_SOURCE)
+    assert _run(conn, tmp_path / "books", ollama).already_done == 1
 
 
 def test_default_replaces_automatic_and_empty_but_keeps_manual(
@@ -192,8 +221,8 @@ def test_default_replaces_automatic_and_empty_but_keeps_manual(
 
     stats = _run(conn, root, ollama)
 
-    assert _genre(conn, empty) == ("Fantasy", "ollama")
-    assert _genre(conn, auto) == ("Fantasy", "ollama")
+    assert _genre(conn, empty) == ("Fantasy", GENRE_SOURCE)
+    assert _genre(conn, auto) == ("Fantasy", GENRE_SOURCE)
     assert _genre(conn, manual) == ("Poetry", "manual")
     assert (stats.classified, stats.kept_manual, stats.failed) == (2, 1, 0)
 
@@ -204,7 +233,7 @@ def test_force_replaces_manual_and_already_classified(
     root = tmp_path / "books"
     manual = _add_book(conn, root / "a.epub", genre="Poetry", source="manual")
     _run(conn, root, ollama, force=True)
-    assert _genre(conn, manual) == ("Fantasy", "ollama")
+    assert _genre(conn, manual) == ("Fantasy", GENRE_SOURCE)
     assert _run(conn, root, ollama, force=True).classified == 1
 
 
@@ -249,13 +278,15 @@ def test_request_contents(tmp_path: Path, conn, ollama) -> None:
     prompt = request["messages"][1]["content"]
     assert request["model"] == DEFAULT_MODEL
     assert request["think"] is False
-    assert request["format"]["properties"]["genre"]["enum"] == GENRES
+    schema = request["format"]["properties"]["genres"]
+    assert schema["items"]["enum"] == GENRES
+    assert (schema["minItems"], schema["maxItems"]) == (1, 3)
     assert "Quest" in prompt and "Ann Author" in prompt and "wizard" in prompt
 
 
 def test_invalid_reply_is_corrected_on_retry(tmp_path: Path, conn, ollama) -> None:
     book = _add_book(conn, tmp_path / "books/a.epub")
-    ollama.replies = ['{"genre": "Steampunk"}', '{"genre": "Science Fiction"}']
+    ollama.replies = ['{"genres": ["Steampunk"]}', '{"genres": ["Science Fiction"]}']
     _run(conn, tmp_path / "books", ollama)
     assert _genre(conn, book)[0] == "Science Fiction"
     assert "Steampunk" in ollama.requests[1]["messages"][2]["content"]
@@ -268,13 +299,13 @@ def test_failed_book_is_left_alone_and_the_run_continues(
     invalid = _add_book(conn, root / "a.epub", genre="Horror", source="auto")
     server_error = _add_book(conn, root / "b.epub")
     good = _add_book(conn, root / "c.epub")
-    ollama.replies = ["Steampunk", "Steampunk", 500, '{"genre": "Drama"}']
+    ollama.replies = ["Steampunk", "Steampunk", 500, '{"genres": ["Drama"]}']
 
     stats = _run(conn, root, ollama)
 
     assert _genre(conn, invalid) == ("Horror", "auto")
     assert _genre(conn, server_error) == (None, None)
-    assert _genre(conn, good) == ("Drama", "ollama")
+    assert _genre(conn, good) == ("Drama", GENRE_SOURCE)
     assert (stats.failed, stats.classified, stats.stopped) == (2, 1, None)
 
 
@@ -282,7 +313,7 @@ def test_run_stops_when_the_model_disappears(tmp_path: Path, conn, ollama) -> No
     root = tmp_path / "books"
     for name in ("a", "b", "c"):
         _add_book(conn, root / f"{name}.epub")
-    ollama.replies = ['{"genre": "Drama"}', 404]
+    ollama.replies = ['{"genres": ["Drama"]}', 404]
     stats = _run(conn, root, ollama)
     assert (stats.classified, stats.failed) == (1, 1)
     assert stats.stopped and len(ollama.requests) == 2
@@ -317,7 +348,7 @@ def test_unreachable_server_and_timeout_are_distinguished(ollama) -> None:
     ollama.on_chat = lambda: release.wait(5)
     try:
         with pytest.raises(OllamaError, match="no reply within") as caught:
-            OllamaClient(host=ollama.host, timeout=0.2).choose_genre([], GENRES)
+            OllamaClient(host=ollama.host, timeout=0.2).choose_genres([], GENRES)
         assert not isinstance(caught.value, OllamaUnavailableError)
     finally:
         release.set()

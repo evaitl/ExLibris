@@ -58,8 +58,8 @@ def _positive_int(value: str) -> int:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Ask a local Ollama model to pick one genre from genres.txt for each "
-            "EPUB in a directory tree, and save it in the library database. "
+            "Ask a local Ollama model to pick up to three genres from genres.txt for "
+            "each EPUB in a directory tree, and save them in the library database. "
             "Genres set by hand are kept unless -f is given."
         )
     )

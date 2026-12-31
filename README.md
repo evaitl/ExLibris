@@ -257,7 +257,7 @@ Same options work as `exlibris classify`. `--adult-threshold` (default 12 explic
 
 ### Classify genres with a local LLM
 
-`classify_ollama.py` asks a local [Ollama](https://ollama.com) model to pick exactly one genre from `genres.txt` for each EPUB in a directory tree. Unlike `classify.py`, it saves by default.
+`classify_ollama.py` asks a local [Ollama](https://ollama.com) model to pick up to three genres (best match first) from `genres.txt` for each EPUB in a directory tree. Unlike `classify.py`, it saves by default.
 
 ```bash
 ./classify_ollama.py --dry-run --limit 10 /media/books   # try it without saving
