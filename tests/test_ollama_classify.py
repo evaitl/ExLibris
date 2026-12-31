@@ -17,11 +17,16 @@ from exlibris.ollama_classify import (
     DEFAULT_MODEL,
     GENRE_SOURCE,
     OllamaClient,
+    OllamaContextError,
     OllamaError,
     OllamaUnavailableError,
+    build_messages,
     classify_tree,
+    estimate_tokens,
+    fit_messages,
     load_genres,
     parse_reply,
+    prompt_tokens,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +59,9 @@ class FakeOllama:
                 fake.requests.append(json.loads(self.rfile.read(length)))
                 fake.on_chat()
                 reply = fake.replies.pop(0) if len(fake.replies) > 1 else fake.replies[0]
-                if isinstance(reply, int):
+                if isinstance(reply, tuple):
+                    self._send(reply[0], {"error": reply[1]})
+                elif isinstance(reply, int):
                     self._send(reply, {"error": "boom"})
                 else:
                     self._send(200, {"message": {"role": "assistant", "content": reply}})
@@ -269,6 +276,62 @@ def test_only_indexed_epubs_inside_the_tree(tmp_path: Path, conn, ollama) -> Non
     assert _genre(conn, inside)[0] == "Fantasy"
     assert _genre(conn, outside) == (None, None)
     assert stats.not_indexed == [str(stray)]
+
+
+CONTEXT_ERROR = (
+    400,
+    "the prompt is longer than the context length currently available to the model",
+)
+
+
+def test_dense_excerpt_is_shortened_to_fit_the_context() -> None:
+    messages = build_messages(
+        GENRES,
+        title="Dental Floss",
+        authors="Author",
+        description="A book.",
+        sample="字" * 12_000,
+    )
+    assert prompt_tokens(messages) > 8192
+    fitted = fit_messages(messages, 8192)
+    assert prompt_tokens(fitted) <= 8192 - 256
+    assert "Dental Floss" in fitted[1]["content"]
+    assert estimate_tokens("abcd") == 2
+
+
+def test_context_overflow_is_retried_with_a_smaller_window(
+    tmp_path: Path, conn, ollama
+) -> None:
+    book = _add_book(conn, tmp_path / "books/a.epub")
+    ollama.replies = [CONTEXT_ERROR, '{"genres": ["Self-Help"]}']
+    client = OllamaClient(host=ollama.host)
+    stats = classify_tree(
+        conn,
+        tmp_path / "books",
+        client=client,
+        genres=GENRES,
+        report=lambda _line: None,
+    )
+    assert stats.classified == 1
+    assert _genre(conn, book) == ("Self-Help", GENRE_SOURCE)
+    assert ollama.requests[0]["options"]["num_ctx"] == 8192
+    assert ollama.requests[1]["options"]["num_ctx"] == 4096
+    assert client.context_tokens == 4096
+
+
+def test_repeated_context_overflow_fails_only_that_book(
+    tmp_path: Path, conn, ollama
+) -> None:
+    book = _add_book(conn, tmp_path / "books/a.epub")
+    ollama.replies = [CONTEXT_ERROR]
+    stats = _run(conn, tmp_path / "books", ollama)
+    assert stats.failed == 1
+    assert _genre(conn, book) == (None, None)
+    with pytest.raises(OllamaContextError):
+        OllamaClient(host=ollama.host).choose_genres(
+            build_messages(GENRES, title="T", authors="A", description=None, sample="x"),
+            GENRES,
+        )
 
 
 def test_request_contents(tmp_path: Path, conn, ollama) -> None:

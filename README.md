@@ -269,6 +269,7 @@ Same options work as `exlibris classify`. `--adult-threshold` (default 12 explic
 - Each result is saved immediately. Without `-f`, a rerun skips books it already classified unless the file changed, so you can stop with Ctrl-C and resume.
 - `--model` defaults to `huihui_ai/gemma-4-abliterated:12b`, and `--host` to `http://127.0.0.1:11434`. Ollama 0.21.1 or newer is recommended: older versions do not enforce the genre list on Gemma 4, so more replies may be rejected.
 - It holds `data/library.lock` while running, so scans and cleanup cannot run until it finishes or you stop it.
+- Long excerpts are shortened so the prompt fits the model's context. If Ollama still reports that the prompt is too long, the excerpt is shortened again and the book is retried.
 
 After upgrading from an older version, run a scan once to apply database migrations (including FTS index rebuild):
 

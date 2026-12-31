@@ -37,6 +37,10 @@ DESCRIPTION_CHARS = 2_000
 CONTEXT_TOKENS = 8192
 MAX_REPLY_TOKENS = 256
 CHAT_ATTEMPTS = 2
+# Chat templates and the JSON schema add tokens the character count misses.
+PROMPT_OVERHEAD_TOKENS = 512
+MIN_CONTEXT_TOKENS = 2048
+MAX_CONTEXT_SHRINKS = 3
 
 _JSON_OBJECT_RE = re.compile(r"\{.*?\}", re.DOTALL)
 
@@ -47,6 +51,10 @@ class OllamaError(RuntimeError):
 
 class OllamaUnavailableError(OllamaError):
     """The server or model cannot be used, so the whole job should stop."""
+
+
+class OllamaContextError(OllamaError):
+    """The prompt did not fit in the context the model currently has loaded."""
 
 
 def load_genres(path: Path = GENRES_FILE) -> list[str]:
@@ -95,6 +103,45 @@ def parse_reply(content: str, genres: list[str]) -> list[str]:
     return labels if all(label in genres for label in labels) else []
 
 
+def estimate_tokens(text: str) -> int:
+    """Upper bound on tokens: dense or non-English text can be one token per character."""
+    ascii_chars = sum(ord(char) < 128 for char in text)
+    other_chars = len(text) - ascii_chars
+    return -(-ascii_chars // 2) + other_chars
+
+
+def prompt_tokens(messages: list[dict[str, str]]) -> int:
+    return PROMPT_OVERHEAD_TOKENS + sum(
+        estimate_tokens(message.get("content") or "") for message in messages
+    )
+
+
+def fit_messages(
+    messages: list[dict[str, str]], context_tokens: int
+) -> list[dict[str, str]]:
+    """Shorten the book excerpt until the prompt fits, leaving the instructions intact."""
+    budget = context_tokens - MAX_REPLY_TOKENS
+    fitted = [dict(message) for message in messages]
+    user = next(
+        (message for message in reversed(fitted) if message.get("role") == "user"),
+        None,
+    )
+    if user is None:
+        return fitted
+    content = user.get("content") or ""
+    marker = "\n\nExcerpts from the book:\n"
+    head, found, sample = content.partition(marker)
+    while prompt_tokens(fitted) > budget and sample:
+        overflow = prompt_tokens(fitted) - budget
+        keep = max(0, len(sample) - max(overflow * 2, len(sample) // 4, 1))
+        sample = sample[:keep].rstrip()
+        user["content"] = head + found + (sample or "None available")
+    while prompt_tokens(fitted) > budget and len(user.get("content") or "") > 200:
+        # Title, authors, or description alone are too long; keep the start.
+        user["content"] = user["content"][: len(user["content"]) // 2]
+    return fitted
+
+
 def build_messages(
     genres: list[str],
     *,
@@ -139,6 +186,7 @@ class OllamaClient:
         self.model = model
         self.host = (host if "://" in host else f"http://{host}").rstrip("/")
         self.timeout = timeout
+        self.context_tokens = CONTEXT_TOKENS
         # A system-wide HTTP proxy must not intercept requests to a local server.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -156,6 +204,8 @@ class OllamaClient:
             message = f"Ollama returned HTTP {exc.code}: {detail}"
             if exc.code == 404:
                 raise OllamaUnavailableError(message) from exc
+            if "context length" in detail.lower() or "prompt is longer" in detail.lower():
+                raise OllamaContextError(message) from exc
             raise OllamaError(message) from exc
         except (TimeoutError, urllib.error.URLError) as exc:
             reason = getattr(exc, "reason", exc)
@@ -188,42 +238,32 @@ class OllamaClient:
     def choose_genres(
         self, messages: list[dict[str, str]], genres: list[str]
     ) -> list[str]:
-        messages = list(messages)
+        conversation = [dict(message) for message in messages]
         content = ""
-        for _attempt in range(CHAT_ATTEMPTS):
-            data = self._request(
-                "/api/chat",
-                {
-                    "model": self.model,
-                    "messages": messages,
-                    "stream": False,
-                    "think": False,
-                    "format": {
-                        "type": "object",
-                        "properties": {
-                            "genres": {
-                                "type": "array",
-                                "items": {"type": "string", "enum": genres},
-                                "minItems": 1,
-                                "maxItems": MAX_GENRE_LABELS,
-                            }
-                        },
-                        "required": ["genres"],
-                    },
-                    "options": {
-                        "temperature": 0,
-                        "num_ctx": CONTEXT_TOKENS,
-                        "num_predict": MAX_REPLY_TOKENS,
-                    },
-                },
-            )
+        invalid_attempts = 0
+        shrinks = 0
+        while invalid_attempts < CHAT_ATTEMPTS:
+            fitted = fit_messages(conversation, self.context_tokens)
+            try:
+                data = self._request("/api/chat", self._chat_payload(fitted, genres))
+            except OllamaContextError:
+                shrinks += 1
+                smaller = max(MIN_CONTEXT_TOKENS, self.context_tokens // 2)
+                if shrinks > MAX_CONTEXT_SHRINKS or smaller >= self.context_tokens:
+                    raise
+                # The model may be loaded with a smaller window than we requested.
+                self.context_tokens = smaller
+                continue
             message = data.get("message")
-            content = str(message.get("content") or "") if isinstance(message, dict) else ""
+            content = (
+                str(message.get("content") or "") if isinstance(message, dict) else ""
+            )
             labels = parse_reply(content, genres)
             if labels:
                 return labels
+            invalid_attempts += 1
             # Temperature 0 would repeat the same answer without this correction.
-            messages += [
+            conversation += [
                 {"role": "assistant", "content": content},
                 {
                     "role": "user",
@@ -235,6 +275,33 @@ class OllamaClient:
                 },
             ]
         raise OllamaError(f"model did not pick listed genres: {content[:120]!r}")
+
+    def _chat_payload(
+        self, messages: list[dict[str, str]], genres: list[str]
+    ) -> dict:
+        return {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "format": {
+                "type": "object",
+                "properties": {
+                    "genres": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": genres},
+                        "minItems": 1,
+                        "maxItems": MAX_GENRE_LABELS,
+                    }
+                },
+                "required": ["genres"],
+            },
+            "options": {
+                "temperature": 0,
+                "num_ctx": self.context_tokens,
+                "num_predict": MAX_REPLY_TOKENS,
+            },
+        }
 
 
 @dataclass
